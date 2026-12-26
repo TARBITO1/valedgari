@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>والدگری</title><link rel="manifest" href="manifest.json"><link rel="icon" href="logo.png">
+<style>
+@font-face{font-family:Meem;src:url(Meem-Regular.ttf)}@font-face{font-family:Meem;font-weight:700;src:url(Meem-Bold.ttf)}
+*{box-sizing:border-box;font-family:Meem,Tahoma,sans-serif}body{margin:0 auto;max-width:600px;padding:12px 12px 90px;color:#1c2526;background:#fff;line-height:1.8}
+header{display:flex;gap:8px;align-items:center;color:#338D84}header img{width:36px;height:36px;border-radius:10px}
+input,textarea,select,button{width:100%;padding:12px;margin:4px 0;border:0;border-radius:16px;background:#f2f4f5;font-size:15px}
+button{background:#338D84;color:#fff}button.light{background:#E3F2F0;color:#338D84}
+.item{padding:12px;border-bottom:1px solid #dde2e3;white-space:pre-wrap}.reply{margin-inline-start:28px}
+nav{position:fixed;bottom:8px;inset-inline:8px;max-width:584px;margin:auto;display:flex;background:#fff;border-radius:28px;box-shadow:0 2px 14px #0002;padding:4px}
+nav button{background:none;color:#6b7778;padding:10px 0;font-size:13px}nav button.on{background:#E3F2F0;color:#338D84}
+.row{display:flex;gap:12px;align-items:center}.av{flex:none;width:50px;height:50px;border-radius:50%;background:#338D84;color:#fff;display:grid;place-items:center;font-size:20px}label{display:block}
+</style></head><body>
+<header><img src="logo.png" alt=""><h3>والدگری</h3></header>
+<p id="msg" role="status"></p><main></main><nav hidden></nav>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+const main=document.querySelector('main'),nav=document.querySelector('nav');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const say=t=>{document.getElementById('msg').textContent=t||''};
+const stages=[['0-2','۰ تا ۲ سال'],['3-5','۳ تا ۵ سال'],['6-11','۶ تا ۱۱ سال'],['12-18','۱۲ تا ۱۸ سال']];
+const options=stages.map(([v,l])=>`<option value="${v}">${l}</option>`).join('');
+let db,user,isAdmin=false,tab='home';
+async function q(r){const{data,error}=await r;if(error){say('انجام نشد: '+error.message);throw error}return data}
+function page(html){main.innerHTML=html}
+function on(sel,fn){main.querySelectorAll(sel).forEach(el=>{el.onclick=()=>fn(el).catch(()=>{})})}
+function form(id,fn){const f=main.querySelector('#'+id);f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector('button');b.disabled=true;try{await fn(Object.fromEntries(new FormData(f)))}catch(x){}b.disabled=false}}
+const list=(rows,empty)=>rows.length?rows.join(''):`<p>${empty}</p>`;
+
+function login(){nav.hidden=true;page(`<form id="f"><input name="email" type="email" required placeholder="ایمیل"><input name="password" type="password" minlength="8" required placeholder="رمز (حداقل ۸ نویسه)"><button>ورود</button></form><button class="light" id="up">ثبت‌نام</button>`);
+ form('f',async v=>{await q(db.auth.signInWithPassword(v));await start()});
+ on('#up',async()=>{const f=main.querySelector('#f');if(!f.reportValidity())return;const d=await q(db.auth.signUp(Object.fromEntries(new FormData(f))));if(d.session)await start();else say('ایمیل تأیید را بررسی کنید و سپس وارد شوید.')})}
+
+const views={
+ async home(){const kids=await q(db.from('children').select('*').order('created_at'));
+  page(`<h3>فرزندان من</h3>${list(kids.map(k=>`<div class="item">${esc(k.nickname)}، ${stages.find(s=>s[0]===k.age_stage)[1]}<button class="light" data-del="${k.id}">حذف</button></div>`),'هنوز فرزندی ثبت نشده است.')}
+  <form id="f"><input name="nickname" required placeholder="نام یا لقب فرزند"><select name="age_stage">${options}</select><button>افزودن فرزند</button></form>
+  ${isAdmin?'<button id="admin">پنل مدیریت</button>':''}<button class="light" id="out">خروج</button>`);
+  form('f',async v=>{const fam=await q(db.from('families').select('id').limit(1));const id=fam[0]?.id??await q(db.rpc('create_family',{family_name:'خانوادهٔ من'}));await q(db.from('children').insert({...v,family_id:id}));await views.home()});
+  on('[data-del]',async b=>{if(!confirm('حذف شود؟'))return;await q(db.from('children').delete().eq('id',b.dataset.del));await views.home()});
+  on('#admin',()=>views.admin());on('#out',async()=>{await db.auth.signOut();location.reload()})},
+ async guide(){const rows=await q(db.from('content_items').select('*').eq('status','published').order('created_at',{ascending:false}));
+  page(`<input id="s" placeholder="جست‌وجو">${list(rows.map(r=>`<details class="item"><summary><b>${esc(r.title)}</b><br>${esc(r.summary)}</summary>${esc(r.body)}<br><small>محتوای عمومی است و جای ارزیابی تخصصی را نمی‌گیرد.</small></details>`),'هنوز مطلبی منتشر نشده است.')}`);
+  const norm=s=>s.replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/[\u200c\s]+/g,'');
+  main.querySelector('#s').oninput=e=>main.querySelectorAll('details').forEach(d=>d.hidden=!norm(d.textContent).includes(norm(e.target.value)))},
+ async learn(){const rows=await q(db.from('courses').select('*, lessons(*)').eq('published',true));
+  page(list(rows.map(c=>`<h3>${esc(c.title)}</h3><p>${esc(c.summary)}</p>`+c.lessons.sort((a,b)=>a.position-b.position).map(l=>`<details class="item"><summary>${esc(l.title)}</summary>${esc(l.body)}</details>`).join('')),'هنوز دوره‌ای منتشر نشده است.'))},
+ async community(){const rows=await q(db.from('communities').select('*').order('title'));
+  page(list(rows.map(c=>`<div class="item"><b>${esc(c.title)}</b><br>${esc(c.description)}<button class="light" data-id="${c.id}">ورود به گروه</button></div>`),'هنوز گروهی ساخته نشده است.'));
+  on('[data-id]',b=>space(b.dataset.id))},
+ async services(){page('<h3>خدمات خانواده</h3><p>این بخش هنوز فعال نشده است.</p>')},
+ async admin(){const posts=await q(db.from('posts').select('*').eq('status','pending'));const courses=await q(db.from('courses').select('id,title'));
+  page(`<h3>در انتظار تأیید</h3>${list(posts.map(p=>`<div class="item">${esc(p.body)}<button data-ok="${p.id}">تأیید</button><button class="light" data-no="${p.id}">رد</button></div>`),'موردی نیست.')}
+  <h3>مطلب جدید</h3><form id="c"><input name="title" required placeholder="عنوان"><input name="summary" placeholder="خلاصه"><textarea name="body" required placeholder="متن"></textarea><button>انتشار</button></form>
+  <h3>دورهٔ جدید</h3><form id="k"><input name="title" required placeholder="عنوان"><input name="summary" placeholder="خلاصه"><button>ساخت دوره</button></form>
+  <h3>درس جدید</h3><form id="l"><select name="course_id" required>${courses.map(c=>`<option value="${c.id}">${esc(c.title)}</option>`).join('')}</select><input name="position" type="number" value="1" min="1"><input name="title" required placeholder="عنوان درس"><textarea name="body" required placeholder="متن"></textarea><button>ثبت درس</button></form>
+  <h3>گروه جدید</h3><form id="g"><input name="title" required placeholder="نام گروه"><input name="description" placeholder="توضیح"><button>ساخت گروه</button></form>`);
+  const add=(id,table,extra)=>form(id,async v=>{await q(db.from(table).insert({...v,...extra}));say('ثبت شد.');await views.admin()});
+  add('c','content_items',{status:'published'});add('k','courses',{published:true});add('l','lessons');add('g','communities',{published:true});
+  const set=(id,status)=>q(db.from('posts').update({status}).eq('id',id)).then(()=>views.admin());
+  on('[data-ok]',b=>set(b.dataset.ok,'published'));on('[data-no]',b=>set(b.dataset.no,'hidden'))}
+};
+
+async function space(id){const mine=await q(db.from('community_memberships').select('role').eq('community_id',id).eq('user_id',user.id));
+ const posts=await q(db.from('posts').select('*').eq('community_id',id).order('created_at'));
+ const item=p=>`<div class="item ${p.parent_id?'reply':''}">${esc(p.body)}${p.status==='pending'?' <small>(در انتظار تأیید)</small>':''}<br><small>${mine.length&&!p.parent_id?`<a href="#" data-re="${p.id}">پاسخ</a> · `:''}<a href="#" data-rep="${p.id}">گزارش</a></small></div>`;
+ page(`<p>اطلاعات شخصی فرزندتان را ننویسید.</p>${list(posts.filter(p=>!p.parent_id).map(p=>item(p)+posts.filter(r=>r.parent_id===p.id).map(item).join('')),'هنوز مطلبی نیست.')}
+ ${mine.length?'<form id="f"><textarea name="body" required maxlength="4000" placeholder="پرسش یا تجربهٔ شما"></textarea><button>ارسال</button></form><button class="light" id="leave">ترک گروه</button>':'<button id="join">عضویت</button>'}`);
+ let parent=null;
+ if(mine.length)form('f',async v=>{await q(db.from('posts').insert({body:v.body,parent_id:parent,community_id:id,author_id:user.id}));say('ثبت شد و پس از تأیید نمایش داده می‌شود.');await space(id)});
+ on('[data-re]',async a=>{parent=a.dataset.re;const t=main.querySelector('textarea');t.placeholder='پاسخ شما';t.focus()});
+ on('[data-rep]',async a=>{if(!confirm('گزارش شود؟'))return;await q(db.from('reports').insert({post_id:a.dataset.rep,reporter_id:user.id}));say('گزارش ثبت شد.')});
+ on('#join',async()=>{await q(db.from('community_memberships').insert({community_id:id,user_id:user.id}));await space(id)});
+ on('#leave',async()=>{await q(db.from('community_memberships').delete().eq('community_id',id).eq('user_id',user.id));await space(id)})}
+
+function go(name){tab=name;say('');nav.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.t===name));page('<p>در حال دریافت…</p>');views[name]().catch(()=>{page('<button id="r">تلاش دوباره</button>');on('#r',async()=>go(tab))})}
+async function start(){const{data}=await db.auth.getSession();if(!data.session)return login();user=data.session.user;
+ const a=await db.from('app_admins').select('user_id');isAdmin=!!a.data?.length;say('');nav.hidden=false;go('home')}
+nav.innerHTML=[['home','خانه'],['guide','راهنما'],['learn','یادگیری'],['community','اجتماع'],['services','خدمات']].map(([t,l])=>`<button data-t="${t}">${l}</button>`).join('');
+nav.querySelectorAll('button').forEach(b=>b.onclick=()=>go(b.dataset.t));
+if(!window.supabase)say('کتابخانهٔ اتصال بارگذاری نشد. اینترنت را بررسی کنید.');
+else if(!SUPABASE_URL||!SUPABASE_KEY)say('ابتدا فایل config.js را تکمیل کنید.');
+else{db=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);addEventListener('load',start)}
+</script><script src="extra.js"></script><script src="more.js"></script></body></html>
