@@ -83,4 +83,4 @@ nav.querySelectorAll('button').forEach(b=>b.onclick=()=>go(b.dataset.t));
 if(!window.supabase)say('کتابخانهٔ اتصال بارگذاری نشد. اینترنت را بررسی کنید.');
 else if(!SUPABASE_URL||!SUPABASE_KEY)say('ابتدا فایل config.js را تکمیل کنید.');
 else{db=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);addEventListener('load',start)}
-</script><script src="extra.js"></script><script src="more.js"></script></body></html>
+</script><script src="extra.js"></script><script src="more.js"></script><script src="ui.js"></script></body></html>
